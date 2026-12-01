@@ -6,8 +6,8 @@
  *   10th, from 9 AM:                  monthly fees summary to the super admin, with an Excel (CSV) file
  *   a one-off charge added (item, event, day daycare, admission or annual fee): a short invoice for it
  * tirth 1 Dec 2026: no reminder on the 5th any more (the parent app shows fees as pending, red after the 7th).
- * Test run: before the month in setting fee_emails_parents_from (2027-02), every email goes to the super admin
- * (staff.can_fees) instead of the parents, marked [Test], so January can run next to Illumine.
+ * Test run: until setting fee_emails_to_parents is true, every email goes to the super admin (staff.can_fees)
+ * instead of the parents, marked [Test], so January can run next to Illumine. tirth switches it on himself.
  *   whenever a payment is recorded:   a receipt (GLO Progress pokes /api/fees/poke so a sleeping bot wakes up)
  * Sent in batches (FEE_EMAIL_BATCH, default 20 families every 5 minutes) so Gmail's limits are never hit.
  * Every email sent is logged in GLO Progress fee_emails (child, month, kind), so nothing goes twice.
@@ -57,8 +57,8 @@ async function adminEmails(): Promise<string[]> {
   adminCache = { at: Date.now(), list: validEmails(rows.map((r) => r.email)) };
   return adminCache.list;
 }
-/** True while fee emails must go to the super admin only (before fee_emails_parents_from, e.g. "2027-02"). */
-export const isTestRun = (s: Record<string, string>, now = new Date()) => !!s.fee_emails_parents_from && istMonth(now) < String(s.fee_emails_parents_from).replace(/"/g, "");
+/** True while fee emails must go to the super admin only: setting fee_emails_to_parents is there and not true. */
+export const isTestRun = (s: Record<string, string>) => "fee_emails_to_parents" in s && String(s.fee_emails_to_parents) !== "true";
 /** Where a fee email for these parents goes now, and the subject prefix. */
 async function routeTo(parents: string[], s: Record<string, string>): Promise<{ to: string[]; tag: string }> {
   if (!isTestRun(s)) return { to: parents, tag: "" };
