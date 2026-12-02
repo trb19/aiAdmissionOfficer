@@ -26,6 +26,7 @@ import { extractLeadgenEvents, fetchMetaLead } from "./metaLeads.js";
 import { parseWebsiteForm, parseGoogleLead, keyMatches, type FormLead } from "./formLeads.js";
 import { scoreLead, describeLeadCheck, indianMobile } from "./leadQuality.js";
 import { sendOfficeDigest, startDigestTimer } from "./officeDigest.js";
+import { officeNumbers, extractOfficeMessages, receiveOfficeMessage, isParentTest, last10 } from "./officeIntake.js";
 import {
   getRecentHistory,
   getFullConversation,
@@ -209,12 +210,27 @@ async function handleWebhookEvent(body: unknown): Promise<void> {
     });
   }
 
-  const messages = extractInboundMessages(body);
+  // Office numbers (tirth and the admins he lists): expenses, CVs and leads go into GLO Progress, never into
+  // the parent flow (see src/officeIntake.ts). "parent: ..." from an office number still tests the parent bot.
+  const office = await officeNumbers();
+  const officeIds = new Set<string>();
+  if (office.size) {
+    for (const m of extractOfficeMessages(body)) {
+      if (!office.has(last10(m.from))) continue;
+      if (m.type === "text" && isParentTest(m.text)) continue;
+      officeIds.add(m.messageId);
+      receiveOfficeMessage(m);
+    }
+  }
+
+  const messages = extractInboundMessages(body)
+    .filter((m) => !officeIds.has(m.messageId))
+    .map((m) => (office.has(last10(m.from)) && isParentTest(m.text) ? { ...m, text: m.text.replace(/^\s*parent\s*:\s*/i, "") } : m));
 
   // Photos, voice notes, documents, button taps etc. - the bot doesn't answer these, but they're
   // saved into the conversation so staff can see them in /inbox (previously they vanished).
   for (const attachment of extractInboundAttachments(body)) {
-    if (seenMessageIds.has(attachment.messageId)) continue;
+    if (officeIds.has(attachment.messageId) || seenMessageIds.has(attachment.messageId)) continue;
     seenMessageIds.add(attachment.messageId);
     void runSerializedByPhone(attachment.from, async () => {
       if (attachment.parentName) {
