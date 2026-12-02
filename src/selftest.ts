@@ -198,3 +198,30 @@ const g = parseGoogleLead({ google_key: "k", is_test: true, campaign_id: 123, us
 assertEqual([g.parentName, g.phone, g.childAge, g.message, g.isTest, g.source], ["Ravi Das", "+919864012345", "2 years", "Which program?: Playgroup", true, "Google Ads"], "parses a Google Ads lead form");
 assertEqual(g.kind.includes("TEST"), true, "Google test leads are labelled");
 assertEqual([keyMatches("abc", "abc"), keyMatches("abd", "abc"), keyMatches("abc", undefined), keyMatches(undefined, "abc")], [true, false, false, false], "key check");
+
+// ---- office intake (expenses, CVs, leads sent on WhatsApp by office numbers) ----
+{
+  const oi = await import("./officeIntake.js");
+  assertEqual(oi.last10("+91 98765-43210"), "9876543210", "office: last 10 digits of a phone");
+  assertEqual(oi.parseCommand("Undo", false, false).kind, "undo", "office: UNDO");
+  assertEqual(oi.parseCommand("2", true, false), { kind: "choose", pick: "resume" }, "office: 2 picks CV when asked");
+  assertEqual(oi.parseCommand("2", false, false).kind, "none", "office: 2 means nothing when not asked");
+  assertEqual(oi.parseCommand("₹450", false, true), { kind: "amount", amount: 450 }, "office: typed amount fills a missing one");
+  assertEqual(oi.parseCommand("450 cleaning phenyl", false, true).kind, "none", "office: an expense line is not a bare amount");
+  assertEqual(oi.isParentTest("parent: what are the timings"), true, "office: parent: test prefix");
+  const msgs = oi.extractOfficeMessages({ entry: [{ changes: [{ value: { messages: [
+    { id: "a", from: "919800000001", type: "image", image: { id: "m1", mime_type: "image/jpeg", caption: "phenyl 450" } },
+    { id: "b", from: "919800000001", type: "document", document: { id: "m2", mime_type: "application/pdf", filename: "Riya CV.pdf" } },
+    { id: "c", from: "919800000001", type: "text", text: { body: "lead 9876543210 Mrs Das" } },
+  ] } }] }] });
+  assertEqual(msgs.map((m) => [m.type, m.mediaId ?? null, m.text ?? null]), [["image", "m1", "phenyl 450"], ["document", "m2", null], ["text", null, "lead 9876543210 Mrs Das"]], "office: extracts text, photo and PDF");
+  const items = oi.normaliseRead({ items: [
+    { type: "expense", files: [0], expense: { amount: "₹1,250.50", day: "2026-12-01", what: "Brooms", cat: "Cleaning", mode: "UPI" } },
+    { type: "lead", files: [], leads: [{ phone: "98765 43210", parent_name: "Mrs Das" }] },
+  ] }, 2);
+  assertEqual(items[0].expense?.amount, 1250.5, "office: amount text to number");
+  assertEqual(items[0].files, [0, 1], "office: unclaimed file joins the first item");
+  assertEqual(oi.normaliseRead({ items: [{ type: "expense", expense: { cat: "Snacks??" } }] }, 0)[0].expense?.cat, "Other", "office: unknown category becomes Other");
+  assertEqual(oi.normaliseRead({ items: [{ type: "banana" }] }, 1)[0].type, "unclear", "office: unknown type is unclear");
+  assertEqual(oi.extOf({ mime: "application/pdf", name: "" }), "pdf", "office: file extension from type");
+}
